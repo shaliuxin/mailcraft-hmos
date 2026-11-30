@@ -222,6 +222,7 @@ pub mod own_keys;
 mod password_kept_tests;
 pub mod paste_keys;
 pub mod people_view;
+pub mod phone;
 mod pick_item;
 #[cfg(test)]
 mod pick_item_tests;
@@ -1108,6 +1109,11 @@ pub struct UiState {
     /// The public facts of the private keys imported in File › Options › Security (#30): never
     /// a key or a passphrase, which the system's credential store holds ([`own_keys`]).
     pub imported_keys: Vec<own_keys::ImportedKey>,
+    /// The phone-adapted interface (a single column, a navigation drawer, a bottom tab bar and a
+    /// compose button, modelled on Microsoft Outlook for Android). On HarmonyOS it is the default
+    /// view the window opens in ([`crate::phone`]); on a wide window it is entered by itself, and
+    /// a narrow window (under 600 points) falls into it by width on its own.
+    pub phone_layout: bool,
 }
 
 /// A format from a newer version must not discard the rest of the owner's settings.
@@ -1187,6 +1193,11 @@ impl Default for UiState {
             alert_new_mail: true,
             alert_reminders: true,
             imported_keys: Vec::new(),
+            // Default to the desktop layout everywhere. On HarmonyOS the bridge overrides this
+            // from the device type (`ohos_mailcraft_egui_set_phone`): a phone shows the phone
+            // interface, a tablet / 2-in-1 PC keeps the desktop one. On a desktop a narrow window
+            // still falls into the phone interface by width (see `phone::active`).
+            phone_layout: false,
         }
     }
 }
@@ -6103,6 +6114,10 @@ impl MailApp {
         keys::global_shortcuts(self, &ctx);
         if self.ui.backstage {
             backstage::show(self, ui);
+        } else if phone::active(self, ui) {
+            // The phone interface (Outlook for Android): a single column, a drawer and a tab bar,
+            // in place of the desktop's title bar, ribbon and module bar.
+            phone::show(self, ui);
         } else {
             // The module bar stands beside the tabs and the ribbon, from under the title bar down
             // to the status bar across the window's foot: both are laid out before the ribbon.
