@@ -1148,6 +1148,16 @@ pub fn font_definitions_with(system: &SystemFont) -> FontDefinitions {
     // Last, JetBrains Mono, for what only it has: U+FFFD among them, the mark of a character that
     // couldn't be read, which would otherwise be an empty box (#180).
     fallback.push("Mono".into());
+    // On HarmonyOS the GL backend has no system CJK fallback (the desktop's system faces never
+    // reach it), so a Chinese interface would draw its characters as empty boxes. Noto Sans SC
+    // (SIL OFL) is bundled and placed behind the Latin faces: Latin stays on Inter, while Chinese
+    // and the other CJK scripts fall through to it. OHOS only — the desktop keeps the system's own
+    // CJK faces and never carries this 8 MB one.
+    #[cfg(target_env = "ohos")]
+    {
+        add(&mut fonts, "NotoSansSC", include_bytes!("../../../assets/fonts/NotoSansSC-Regular.ttf"));
+        fallback.push("NotoSansSC".into());
+    }
     // A weight is the system's face of that weight, then the bundled face nearest to it, then
     // the regular faces for whatever glyph those two lack.
     let chain = |faces: &[Option<&str>]| -> Vec<String> {

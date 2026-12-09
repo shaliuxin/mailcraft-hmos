@@ -601,6 +601,12 @@ fn search_bar(app: &mut MailApp, ui: &mut Ui, found: usize) {
     }
 }
 
+/// The list alone, without the reading pane: the phone's mail column renders the messages and
+/// nothing else, the drawer holding the folders and the reading view its own screen.
+pub fn list_only(app: &mut MailApp, ui: &mut Ui) {
+    list(app, ui);
+}
+
 fn list(app: &mut MailApp, ui: &mut Ui) {
     ui.spacing_mut().item_spacing = vec2(0.0, 0.0);
     list_header(app, ui);

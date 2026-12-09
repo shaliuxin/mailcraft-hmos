@@ -50,6 +50,12 @@ schannel = { workspace = true }
 [target.'cfg(any(target_os = "linux", target_os = "freebsd"))'.dependencies]
 cryptoki = "0.12.1"
 
+# OpenHarmony has no system CA store that rustls-platform-verifier can read, so on that target we
+# ship Mozilla's roots (webpki-roots, already in the tree via rustls-webpki) and verify with
+# rustls's own WebPkiVerifier (`tls.rs`). 0.26 pairs with rustls 0.23 / rustls-pki-types 1.x.
+[target.'cfg(target_env = "ohos")'.dependencies]
+webpki-roots = "0.26"
+
 [features]
 # A stand-in for Microsoft Graph that holds a client to the documented contract
 # (`graph::standin`), for the tests of the crates that sit on this one. Never in a build that isn't a test's.

@@ -17,6 +17,7 @@ use std::sync::{Arc, OnceLock};
 use rustls::ClientConfig;
 use rustls::client::danger::ServerCertVerifier;
 use rustls::crypto::CryptoProvider;
+#[cfg(not(target_env = "ohos"))]
 use rustls_platform_verifier::Verifier;
 
 /// Who a connection is for: the settings differ only in what is said during the handshake.
@@ -48,24 +49,51 @@ pub(crate) fn client_config(purpose: Purpose) -> Result<Arc<ClientConfig>, Strin
     }
     // Not kept when it fails: a certificate store installed meanwhile is found next time.
     let provider = provider();
-    let verifier = Verifier::new(provider.clone()).map_err(|e| format!("the system's certificate check couldn't be set up ({e})"))?;
-    let config = build(provider, Arc::new(verifier), purpose)?;
+    let verifier = system_verifier(&provider).map_err(|e| format!("the system's certificate check couldn't be set up ({e})"))?;
+    let config = build(provider, verifier, purpose)?;
     Ok(cache.get_or_init(|| config).clone())
 }
 
 /// The system's verifier, as `client_config` builds it (and with a test's own roots in a test).
 fn system_verifier(provider: &Arc<CryptoProvider>) -> Result<Arc<dyn ServerCertVerifier>, String> {
-    #[cfg(test)]
-    if let Some(roots) = crate::tls_test_support::trusted_roots() {
-        let verifier = Verifier::new_with_extra_roots(roots, provider.clone()).map_err(|e| e.to_string())?;
-        return Ok(Arc::new(verifier));
+    // OpenHarmony ships no system CA store that rustls-platform-verifier can read, so on that
+    // target we verify against Mozilla's roots (webpki-roots, already in the tree via
+    // rustls-webpki) with rustls's own WebPkiVerifier: the same chain, date, purpose and name
+    // checks, only the root set comes from a bundled list instead of the OS.
+    //
+    // The OHOS cross-compile target is `aarch64-unknown-linux-ohos`, for which Rust reports
+    // `target_os = "linux"` and `target_env = "ohos"`; the guard must be on `target_env`, or the
+    // branch never compiles and the platform verifier (which can't read a store that isn't there)
+    // is used instead, refusing every secure connection.
+    #[cfg(target_env = "ohos")]
+    {
+        static SYSTEM: OnceLock<Arc<dyn ServerCertVerifier>> = OnceLock::new();
+        if let Some(verifier) = SYSTEM.get() {
+            return Ok(verifier.clone());
+        }
+        let mut store = rustls::RootCertStore::empty();
+        store.roots.extend(webpki_roots::TLS_SERVER_ROOTS.iter().cloned());
+        let verifier = rustls::client::WebPkiServerVerifier::builder_with_provider(Arc::new(store), provider.clone())
+            .build()
+            .map_err(|e| e.to_string())?;
+        let verifier: Arc<dyn ServerCertVerifier> = verifier;
+        return Ok(SYSTEM.get_or_init(|| verifier).clone());
     }
-    static SYSTEM: OnceLock<Arc<Verifier>> = OnceLock::new();
-    if let Some(verifier) = SYSTEM.get() {
-        return Ok(verifier.clone());
+
+    #[cfg(not(target_env = "ohos"))]
+    {
+        #[cfg(test)]
+        if let Some(roots) = crate::tls_test_support::trusted_roots() {
+            let verifier = Verifier::new_with_extra_roots(roots, provider.clone()).map_err(|e| e.to_string())?;
+            return Ok(Arc::new(verifier));
+        }
+        static SYSTEM: OnceLock<Arc<Verifier>> = OnceLock::new();
+        if let Some(verifier) = SYSTEM.get() {
+            return Ok(verifier.clone());
+        }
+        let verifier = Verifier::new(provider.clone()).map_err(|e| format!("the system's certificate check couldn't be set up ({e})"))?;
+        Ok(SYSTEM.get_or_init(|| Arc::new(verifier)).clone())
     }
-    let verifier = Verifier::new(provider.clone()).map_err(|e| format!("the system's certificate check couldn't be set up ({e})"))?;
-    Ok(SYSTEM.get_or_init(|| Arc::new(verifier)).clone())
 }
 
 /// The TLS settings for a server whose owner may have chosen to trust one certificate by its
