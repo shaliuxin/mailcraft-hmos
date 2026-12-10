@@ -166,6 +166,47 @@ void Touch(OH_NativeXComponent *c, void *window) {
 }
 OH_NativeXComponent_Callback callbacks{SurfaceCreated, SurfaceChanged, SurfaceDestroyed, Touch};
 
+// ---- Mouse / pen events ----
+// On a 2-in-1 PC / tablet the primary pointer is a mouse-style pipeline: finger taps and mouse
+// clicks arrive as mouse events, NOT as touch events, so the touch-only callback above never
+// fires and the UI looks "dead" to clicks. Registering a mouse callback (API 9+) makes those
+// clicks reach egui. NOTE: the SDK header docs claim x/y are in vp, but on a real 2-in-1
+// (density 1.8) they arrive as device px, component-relative — same units as the touch points
+// above. The Rust side applies the same px->points conversion (see input.rs Pointer branch).
+void MouseEvent(OH_NativeXComponent *c, void *window) {
+  if (!curState) {
+    OH_LOG_Print(LOG_APP, LOG_WARN, 0xD001, tag.c_str(), "MouseEvent: no curState");
+    return;
+  }
+  OH_NativeXComponent_MouseEvent e{};
+  int32_t grc = OH_NativeXComponent_GetMouseEvent(c, window, &e);
+  if (grc != OH_NATIVEXCOMPONENT_RESULT_SUCCESS) {
+    OH_LOG_Print(LOG_APP, LOG_WARN, 0xD001, tag.c_str(),
+                 "MouseEvent: GetMouseEvent rc %{public}d", static_cast<int>(grc));
+    return;
+  }
+  // NAPI action -> input.rs Pointer action (0=down 1=up 2=move 3=cancel).
+  uint8_t action = 2;  // default move
+  switch (e.action) {
+    case OH_NATIVEXCOMPONENT_MOUSE_PRESS: action = 0; break;
+    case OH_NATIVEXCOMPONENT_MOUSE_RELEASE: action = 1; break;
+    case OH_NATIVEXCOMPONENT_MOUSE_MOVE: action = 2; break;
+    case OH_NATIVEXCOMPONENT_MOUSE_CANCEL: action = 3; break;
+    default: break;
+  }
+  // NAPI button -> input.rs button (0=Primary 1=Secondary 2=Middle).
+  uint8_t button = 0;
+  if (e.button == OH_NATIVEXCOMPONENT_RIGHT_BUTTON) button = 1;
+  else if (e.button == OH_NATIVEXCOMPONENT_MIDDLE_BUTTON) button = 2;
+  Json(std::string("{\"kind\":\"pointer\",\"action\":") + std::to_string(static_cast<int>(action)) +
+       ",\"button\":" + std::to_string(static_cast<int>(button)) + ",\"x\":" +
+       std::to_string(e.x) + ",\"y\":" + std::to_string(e.y) + "}");
+}
+void HoverEvent(OH_NativeXComponent *, bool) {
+  // Hover enter/leave is not needed for click routing; egui tracks position from move events.
+}
+OH_NativeXComponent_MouseEvent_Callback mouseCallbacks{MouseEvent, HoverEvent};
+
 // Register the callback set on the XComponent's native handle, given the component object.
 void RegisterComponent(OH_NativeXComponent *c) {
   if (!c) return;
@@ -177,6 +218,8 @@ void RegisterComponent(OH_NativeXComponent *c) {
   }
   OH_LOG_Print(LOG_APP, LOG_INFO, 0xD001, tag.c_str(), "Registering XComponent callbacks");
   OH_NativeXComponent_RegisterCallback(c, &callbacks);
+  // Mouse/pen callback so 2-in-1 PC clicks (delivered as mouse events, not touch) reach egui.
+  OH_NativeXComponent_RegisterMouseEventCallback(c, &mouseCallbacks);
 }
 
 std::string String(napi_env env, napi_value v) {

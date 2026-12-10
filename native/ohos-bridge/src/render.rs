@@ -15,8 +15,32 @@ use crate::input;
 use raw_window_handle::{
     DisplayHandle, HasDisplayHandle, HasWindowHandle, OhosNdkWindowHandle, WindowHandle,
 };
+use std::sync::atomic::{AtomicBool, AtomicU64, Ordering};
 use std::{ffi::c_void, ptr::NonNull, sync::mpsc::Receiver};
 use std::time::Duration;
+
+// On-demand repaint gate. egui is immediate-mode; repainting the complex desktop mail UI at a
+// forced 60 Hz on a modest GPU (e.g. a 2-in-1's Maleoon/Mali with the GL backend) saturates the
+// renderer and makes the whole UI lag. egui 0.37 exposes `set_repaint_observer`, called for every
+// repaint request (including egui's own). We record requests here and only run `run_ui`+paint on
+// a pumped frame when there is pending input or a request is due, so an idle UI costs ~nothing
+// and interaction still repaints promptly. Starts true so the first frames always run.
+static REPAINT_WANTED: AtomicBool = AtomicBool::new(true);
+// Earliest deadline (UNIX ms) of any pending DELAYED repaint request (`request_repaint_after`).
+// 0 = none pending. A delayed request must not repaint immediately (that would turn a 250 ms
+// poll chain into a 60 Hz render loop), so the Frame arm renders on it only once it is due.
+// Multiple distinct delays can coexist; we keep only the earliest — when it fires and renders,
+// any chain that re-arms itself re-records its own deadline, and a nearer request always wins,
+// so no request is ever lost for longer than the app itself would have repainted it.
+static REPAINT_DEADLINE_MS: AtomicU64 = AtomicU64::new(0);
+
+/// UNIX milliseconds now (monotonic enough for repaint deadlines; clock jumps just shift them).
+fn now_ms() -> u64 {
+    std::time::SystemTime::now()
+        .duration_since(std::time::UNIX_EPOCH)
+        .map(|d| d.as_millis() as u64)
+        .unwrap_or(0)
+}
 
 // P1c-1b: the real MailCraft UI. `MailApp::logic` + `MailApp::ui` are the eframe `App` phases
 // inlined here; the sample mailbox is the same one the CLI/MCP smoke drives.
@@ -305,6 +329,33 @@ impl Render {
 /// shared egui Context.
 pub fn run(rx: Receiver<crate::Message>, ctx: egui::Context) {
     log::info!("mailcraft render thread starting");
+    // On-demand repaint: route every egui repaint request (immediate or delayed, from the UI
+    // thread or a background thread) into the gate below. Immediate requests set the flag;
+    // delayed ones record the earliest deadline. The Frame arm renders only when there is
+    // pending input or a request is due — an idle UI stops rendering altogether instead of
+    // burning a modest GPU at a forced 60 Hz.
+    ctx.set_repaint_observer(|info| {
+        if info.delay == Duration::ZERO {
+            REPAINT_WANTED.store(true, Ordering::Relaxed);
+        } else {
+            let deadline = now_ms() + info.delay.as_millis() as u64;
+            let mut cur = REPAINT_DEADLINE_MS.load(Ordering::Relaxed);
+            loop {
+                if cur != 0 && cur <= deadline {
+                    break; // an earlier deadline is already pending; nothing to do
+                }
+                match REPAINT_DEADLINE_MS.compare_exchange_weak(
+                    cur,
+                    deadline,
+                    Ordering::Relaxed,
+                    Ordering::Relaxed,
+                ) {
+                    Ok(_) => break,
+                    Err(c) => cur = c,
+                }
+            }
+        }
+    });
     let mut render = Render::new();
 
     // P1c-1b: the real MailCraft UI. Built on this thread (MailApp is `!Send`) and driven every
@@ -420,7 +471,13 @@ pub fn run(rx: Receiver<crate::Message>, ctx: egui::Context) {
             Ok(crate::Message::Attach(window, width, height)) => {
                 log::info!("mailcraft attach {width}x{height}");
                 match render.bind(Window(window), width, height) {
-                    Ok(()) => log::info!("mailcraft surface bound"),
+                    Ok(()) => {
+                        log::info!("mailcraft surface bound");
+                        // The surface just appeared: make sure the next pumped frame paints it
+                        // (the on-demand gate would otherwise skip an "idle" frame and leave the
+                        // screen blank until the user happens to interact).
+                        REPAINT_WANTED.store(true, Ordering::Relaxed);
+                    }
                     Err(e) => log::error!("mailcraft bind failed: {e}"),
                 }
             }
@@ -428,12 +485,33 @@ pub fn run(rx: Receiver<crate::Message>, ctx: egui::Context) {
                 if let Err(e) = render.resize(width, height) {
                     log::error!("mailcraft resize failed: {e}");
                 }
+                // A resize changes the layout: repaint on the next pumped frame.
+                REPAINT_WANTED.store(true, Ordering::Relaxed);
             }
             Ok(crate::Message::Detach) => {
                 render.detach();
                 log::info!("mailcraft detach");
             }
             Ok(crate::Message::Frame) => {
+                // On-demand repaint gate: the ArkTS side pumps a Frame every ~16 ms regardless of
+                // whether anything changed. Rendering the complex desktop mail UI at a forced 60 Hz
+                // saturates a modest GPU (2-in-1 Maleoon/Mali, GL backend) and makes the whole UI
+                // lag, so we only run `run_ui`+paint when there is pending input, an immediate
+                // repaint request, or a due delayed request. An idle UI then costs ~nothing; every
+                // real request is still honored (immediate → next pump tick, delayed → when due).
+                let wanted = REPAINT_WANTED.swap(false, Ordering::Relaxed);
+                let now = now_ms();
+                let deadline = REPAINT_DEADLINE_MS.load(Ordering::Relaxed);
+                let deadline_due = deadline != 0 && now >= deadline;
+                if deadline_due {
+                    // Consume the due deadline; a chain that re-arms itself records a new one
+                    // during the run below, and one-shot requests stay satisfied.
+                    REPAINT_DEADLINE_MS.store(0, Ordering::Relaxed);
+                }
+                if !(wanted || deadline_due || !pending_input.is_empty()) {
+                    // Idle: skip this pumped frame entirely (no layout, no tessellation, no GPU).
+                    continue;
+                }
                 // The screen is the physical surface in points (physical / dpr); egui's
                 // pixels-per-point (set per-frame below) scales points back up to device pixels.
                 let size = egui::vec2(
@@ -500,6 +578,10 @@ pub fn run(rx: Receiver<crate::Message>, ctx: egui::Context) {
                     Ok(v) => log::info!("mailcraft command {id}: {v}"),
                     Err(e) => log::warn!("mailcraft command {id} failed: {e}"),
                 }
+                // The command mutated the session; make sure the next pumped frame repaints so the
+                // change is visible (the UI does not always request a repaint for an external
+                // command, and the on-demand gate would otherwise skip the frame).
+                REPAINT_WANTED.store(true, Ordering::Relaxed);
             }
             Ok(crate::Message::Wake(_)) => {}
             // No work this tick (normal before the surface is attached, and between

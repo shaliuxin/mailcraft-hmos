@@ -111,6 +111,13 @@ pub fn to_events(input: &Input, scale: f32) -> Vec<egui::Event> {
             }
         }
         Input::Pointer { action, button, x, y } => {
+            // Mouse coords from the OHOS mouse callback are physically device px (component-relative),
+            // NOT vp as the SDK header docs claim — verified on a 2-in-1 (density 1.8): mouse event
+            // y values reach 938, beyond the component's vp height (~708 vp) but within its px height
+            // (~1273 px), and `screenX == window_x + x` holds exactly in px. So apply the same `* inv`
+            // (px -> egui points) conversion the Touch branch uses. Using the raw values directly put
+            // every mouse click 1.8x away from the cursor (bottom-of-screen clicks fell outside the
+            // egui rect entirely — "mouse can't click" while touch worked).
             let pos = egui::pos2(*x * inv, *y * inv);
             let btn = match button {
                 1 => egui::PointerButton::Secondary,
