@@ -209,6 +209,9 @@ fn xcode_to_egui(code: i32) -> Option<egui::Key> {
             digits.get((code - 2000) as usize).copied()
         }
         2050 => Some(Space),
+        // OHOS standard KEYCODE_DEL (Backspace) — the ETS layer now forwards the standard code
+        // (the old synthetic 2073, which is really KEYCODE_CTRL_RIGHT, is no longer sent).
+        2055 => Some(Backspace),
         2043 => Some(Comma),
         2044 => Some(Period),
         2056 => Some(Semicolon),

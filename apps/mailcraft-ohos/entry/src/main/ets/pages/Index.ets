@@ -105,31 +105,44 @@ struct Index {
     }
   }
 
-  // The capture box received a keyboard commit. Forward the delta to egui: inserted chars become
-  // Text events (one per char), a deletion becomes a Backspace. Then clear the box.
-  private onImeChange(newValue: string): void {
-    const prevLen = this.imeBuffer.length;
+  // Forward one synthetic key (press=1 / release=0) to egui as a key JSON event.
+  private pushKey(code: number, action: number): void {
     try {
-      if (newValue.length > prevLen) {
-        const added = newValue.slice(prevLen);
+      entry.eguiInput(JSON.stringify({
+        kind: 'key', code: code, action: action, ctrl: false, shift: false, alt: false, text: '',
+      }));
+    } catch (err) {
+      console.warn(`MC-RENDER: pushKey forward failed: ${(err as Error).message}`);
+    }
+  }
+
+  // The capture box received a keyboard commit. Forward the delta to egui: inserted chars become
+  // Text events (one per char), a deletion becomes one Backspace (OHOS KEYCODE_DEL=2055) per
+  // removed char. `imeBuffer` now MIRRORS the box's real value so each onChange is a true delta
+  // (the old code always reset it to '' -> prevLen was always 0 -> a shrinking value never took
+  // the deletion branch -> Backspace was never forwarded; that was the "can type, can't delete" bug).
+  private onImeChange(newValue: string): void {
+    const prev = this.imeBuffer;
+    this.imeBuffer = newValue;
+    try {
+      if (newValue.length > prev.length && newValue.startsWith(prev)) {
+        const added = newValue.slice(prev.length);
         for (let i = 0; i < added.length; i++) {
           const ch = added.charAt(i);
           entry.eguiInput(JSON.stringify({
             kind: 'key', code: 0, action: 1, ctrl: false, shift: false, alt: false, text: ch,
           }));
         }
-      } else if (newValue.length < prevLen) {
-        entry.eguiInput(JSON.stringify({
-          kind: 'key', code: 2073, action: 1, ctrl: false, shift: false, alt: false, text: '',
-        }));
-        entry.eguiInput(JSON.stringify({
-          kind: 'key', code: 2073, action: 0, ctrl: false, shift: false, alt: false, text: '',
-        }));
+      } else if (newValue.length < prev.length) {
+        const removed = prev.length - newValue.length;
+        for (let i = 0; i < removed; i++) {
+          this.pushKey(2055, 1);
+          this.pushKey(2055, 0);
+        }
       }
     } catch (err) {
       console.warn(`MC-RENDER: onImeChange forward failed: ${(err as Error).message}`);
     }
-    this.imeBuffer = '';
   }
 
   // Build the egui Context + start the render thread, then pump frames on a timer.
@@ -263,6 +276,22 @@ struct Index {
         .hitTestBehavior(HitTestMode.None)
         .onChange((value: string) => {
           this.onImeChange(value);
+        })
+        .onKeyEvent((event: KeyEvent): boolean => {
+          // Backspace (OHOS KEYCODE_DEL=2055): the capture box is usually EMPTY while egui owns
+          // the text, so a Backspace there causes no value change and never fires onChange — the
+          // key would be lost entirely (the "can type, can't delete" bug). Catch it at the key
+          // event layer instead: forward one Backspace press+release to egui on Down, and consume
+          // the event (Down and Up) so the box never mutates. Char keys are NOT consumed here —
+          // they flow to the box and reach egui via onChange (IME composition included).
+          if (event.keyCode === 2055) {
+            if (event.type === KeyType.Down) {
+              this.pushKey(2055, 1);
+              this.pushKey(2055, 0);
+            }
+            return true;
+          }
+          return false;
         })
 
       // A boot overlay until the first frame is up; a fallback if the render thread never starts.
