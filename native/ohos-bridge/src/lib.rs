@@ -251,8 +251,16 @@ pub unsafe extern "C" fn ohos_mailcraft_set_sandbox(path: *const c_char) -> i32 
         Err(_) => return 2,
     };
     let dir = PathBuf::from(text);
-    if SANDBOX.set(dir).is_err() {
+    if SANDBOX.set(dir.clone()).is_err() {
         return 1;
+    }
+    // The app sandbox hands out `filesDir` but not our sub-directory inside it: create it here so
+    // both the credential store (`secrets.json`) and the persisted mailbox (`mailbox.mailcraft`)
+    // have somewhere to write. Without this the first save fails with "No such file or directory"
+    // and the mailbox only lives in memory (state lost on every restart).
+    match std::fs::create_dir_all(&dir) {
+        Ok(()) => log::info!("mailcraft sandbox dir ready: {:?}", dir),
+        Err(e) => log::warn!("mailcraft sandbox dir create failed ({}): {:?}", e, dir),
     }
     0
 }
