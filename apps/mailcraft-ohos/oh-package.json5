@@ -1,7 +1,7 @@
 {
   "name": "mailcraft-ohos",
   "modelVersion": "26.0.0",
-  "version": "0.17.0",
+  "version": "0.17.1",
   "description": "MailCraft minimal OpenHarmony link",
   "main": "",
   "author": "shaliuxin",
