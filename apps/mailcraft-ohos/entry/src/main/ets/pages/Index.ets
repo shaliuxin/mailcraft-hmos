@@ -24,6 +24,10 @@ struct Index {
   // back into egui through eguiInput (onChange -> onImeChange). egui owns the real text; the box is
   // cleared after each keystroke so the next change is a fresh delta.
   private imeFocused: boolean = false;
+  // Throttle for re-requesting focus while egui wants the keyboard but the capture box
+  // keeps losing focus (e.g. the system suppressed the soft keyboard for an invisible
+  // component). Without a throttle the 16 ms pump would fire requestFocus ~60x/s.
+  private lastImeAttemptMs: number = 0;
   @State imeBuffer: string = '';
   private frameTimer: number = -1;
   private context: common.UIAbilityContext =
@@ -86,13 +90,22 @@ struct Index {
       console.warn(`MC-RENDER: eguiKeyboardWanted failed: ${(err as Error).message}`);
     }
     if (wanted && !this.imeFocused) {
-      this.imeFocused = true;
-      this.imeBuffer = '';
-      try {
-        // Focus the hidden capture box -> the system pops the on-screen keyboard.
-        this.getUIContext().getFocusController().requestFocus('mc-ime');
-      } catch (err) {
-        console.warn(`MC-RENDER: requestFocus(mc-ime) failed: ${(err as Error).message}`);
+      // Throttled retry: the previous code latched imeFocused=true on the FIRST attempt
+      // and never tried again, so one failed/suppressed requestFocus disabled the soft
+      // keyboard for the whole session (the "no soft keyboard on the phone" bug). Now the
+      // focus state is mirrored by the box's onFocus/onBlur, and a still-unfocused box
+      // re-requests at most every 800 ms while egui wants the keyboard.
+      const now = Date.now();
+      if (now - this.lastImeAttemptMs >= 800) {
+        this.lastImeAttemptMs = now;
+        this.imeBuffer = '';
+        try {
+          // Focus the hidden capture box -> the system pops the on-screen keyboard.
+          const ok = this.getUIContext().getFocusController().requestFocus('mc-ime');
+          console.info(`MC-RENDER: requestFocus(mc-ime) -> ${ok}`);
+        } catch (err) {
+          console.warn(`MC-RENDER: requestFocus(mc-ime) failed: ${(err as Error).message}`);
+        }
       }
     } else if (!wanted && this.imeFocused) {
       this.imeFocused = false;
@@ -264,16 +277,26 @@ struct Index {
         .height('100%')
 
       // A hidden, focusable capture box that receives the system soft keyboard's commits and
-      // forwards them to egui (see onImeChange / syncIme). It is off-screen and 1vp, with
-      // hitTestBehavior.None, so it never intercepts the touches that reach the XComponent; the
-      // keyboard is summoned by focusing this box via focusControl, not by tapping it.
+      // forwards them to egui (see onImeChange / syncIme). It is 1vp and fully transparent, but
+      // kept ON-SCREEN (position 0,0): a component placed outside the window bounds is treated
+      // as invisible by the system IME, which refuses to pop the soft keyboard for it (the
+      // "phone never shows the keyboard" bug). hitTestBehavior.None means it never intercepts
+      // the touches that reach the XComponent; the keyboard is summoned by focusing this box
+      // via focusControl, not by tapping it. onFocus/onBlur mirror the real focus into
+      // imeFocused so syncIme can retry a suppressed focus request instead of latching once.
       TextInput({ placeholder: ' ', text: this.imeBuffer })
         .id('mc-ime')
         .width(1)
         .height(1)
-        .position({ x: -10, y: -10 })
+        .position({ x: 0, y: 0 })
         .backgroundColor(Color.Transparent)
         .hitTestBehavior(HitTestMode.None)
+        .onFocus(() => {
+          this.imeFocused = true;
+        })
+        .onBlur(() => {
+          this.imeFocused = false;
+        })
         .onChange((value: string) => {
           this.onImeChange(value);
         })
