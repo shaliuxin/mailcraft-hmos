@@ -38,7 +38,7 @@ MailCraft follows the architecture and conventions of [WordCraft](https://github
 > OpenHarmony / HarmonyOS 设备上运行（真机手机 / 平板 / 2-in-1 PC）。上游的桌面
 > （Windows / macOS / Linux）与 Web 构建不受影响，行为与本文件其余部分描述一致。
 >
-> **当前版本**：v0.17.1（对齐上游 0.17.1）· bundleName `cn.shaliuxin.mailcraft` · 分支 `hmos-017-1`
+> **当前版本**：v0.18.0（对齐上游 0.18.0）· bundleName `cn.shaliuxin.mailcraft` · 分支 `hmos-018-0`
 >
 > **架构链路**：
 > `ArkUI（Index.ets）→ NAPI（libentry.so）→ C ABI（libmailcraft_ohos_bridge）→ MailCraft 引擎 + egui 渲染`
@@ -54,8 +54,8 @@ MailCraft follows the architecture and conventions of [WordCraft](https://github
 > - **Platform trait 实现**：`OhosPlatform` 提供沙箱密钥库、网络、OAuth 自定义 scheme 重定向等。
 > - **签名 / 打包**：DevEco 用本项目专属 bundleName 自动签名打 HAP。
 >
-> **交付（v0.17.1）**：源码在本仓库 `hmos-017-1` 分支；安装包见 GitHub
-> [Release v0.17.1](https://github.com/shaliuxin/mailcraft-hmos/releases/tag/v0.17.1) 的 `MailCraft-0.17.1-unsigned.hap`
+> **交付（v0.18.0）**：源码在本仓库 `hmos-018-0` 分支；安装包见 GitHub
+> [Release v0.18.0](https://github.com/shaliuxin/mailcraft-hmos/releases/tag/v0.18.0) 的 `MailCraft-0.18.0-unsigned.hap`
 > （未签名，供第三方用自有证书重签后安装）。
 >
 > **详细移植记录与踩坑**：[apps/mailcraft-ohos/README.md](apps/mailcraft-ohos/README.md)
@@ -73,7 +73,7 @@ MailCraft follows the architecture and conventions of [WordCraft](https://github
 - **Files:** `.eml` and `.mbox` messages, `.ics` calendars, `.vcf` contacts, in and out; an Outlook `.pst` file's mail, contacts, calendar, tasks, notes and journal come in through File › Open & Export › Import a .pst File; the mailbox as a `.mailcraft` file with its message content in a folder beside it, saved in the background, or as one self-contained file.
 - **Reading mail safely:** HTML mail is laid out with its tables, colours, lists and the pictures attached to it, readable in light and dark, without running anything in it; pictures on the web are downloaded only when you ask (for one message, always for a sender, or for all mail if you switch that on), and the request tells the sender's server nothing but the picture's address; links show where they go.
 - **Look:** Outlook's layout: the rail, the folder pane, a one-row ribbon (or the classic three-row one, your choice, which folds its groups to fit a narrower window), MailCraft's own look with four accent colours and high contrast, and an icon of its own (an envelope that is also a calendar page), light and dark following the system's setting unless you choose (on Linux and the BSDs, the desktop's light or dark preference through its portal); the system's own interface font on Windows. The window comes in English and as previews in French, German, Spanish, Italian, Dutch, Romanian, Hungarian, Polish, Slovenian, Czech, Simplified Chinese, Georgian, Japanese, Hebrew, Brazilian Portuguese, European Portuguese and Turkish (File › Options). The initial Chinese catalogue was reviewed by its contributor; the other previews await native-speaker review. Simplified Chinese and Japanese are offered on desktop only until the browser build has a CJK font, and Hebrew until it has a Hebrew font.
-- **Installing:** every release is on the [Releases page](https://github.com/UCSLabs/mailcraft/releases) with its checksums: a Windows installer (`.msi`) and portable zip for x64, x86 and ARM64; `.AppImage`, `.deb`, `.rpm`, `.flatpak` and `.tar.gz` for Linux on x86_64 and aarch64; a macOS disk image for Apple silicon and Intel; a FreeBSD tarball; a static site for the browser. The builds are not signed yet, so Windows and macOS ask before running them. One window per mailbox: starting MailCraft again, or opening a message file or a `mailto:` link, goes to the window that is already open. See [docs/releasing.md](docs/releasing.md) for what has been built and tested so far.
+- **Installing:** every release is on the [Releases page](https://github.com/UCSLabs/mailcraft/releases) with its checksums: a Windows installer (`.msi`) and portable zip for x64, x86 and ARM64; `.AppImage`, `.deb`, `.rpm`, `.flatpak` and `.tar.gz` for Linux on x86_64 and aarch64; a macOS disk image for Apple silicon and Intel; a FreeBSD tarball; a static site for the browser. The builds are not signed yet, so Windows and macOS ask before running them. On macOS (macOS 15 and later no longer offer right-click › Open), open the app once, dismiss the warning, then allow it under System Settings › Privacy & Security › Open Anyway. One window per mailbox: starting MailCraft again, or opening a message file or a `mailto:` link, goes to the window that is already open. See [docs/releasing.md](docs/releasing.md) for what has been built and tested so far.
 - **Agents:** a CLI, a JSON control channel and an MCP server expose every command; the same registry drives the ribbon and the keyboard.
 
 ## Security

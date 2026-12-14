@@ -2,8 +2,8 @@
   "app": {
     "bundleName": "cn.shaliuxin.mailcraft",
     "vendor": "shaliuxin",
-    "versionCode": 1701,
-    "versionName": "0.17.1",
+    "versionCode": 1800,
+    "versionName": "0.18.0",
     "buildVersion": "1",
     "cloudFileSyncEnabled": true,
     "icon": "$media:app_icon",
