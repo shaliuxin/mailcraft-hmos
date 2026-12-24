@@ -91,8 +91,8 @@ NB=$(date -u +%s); NA=$((NB + 3*365*24*3600))
 APP_B64=$(sed -e 's/^[[:space:]]*//' -e 's/[[:space:]]*$//' app-cert.cer | tr -d '\n' | base64 | tr -d '\n')
 cat > app-profile.json <<EOF
 {
-  "version-name": "0.18.0",
-  "version-code": 1800,
+  "version-name": "0.19.0",
+  "version-code": 1900,
   "uuid": "6c1a0e2b-4f3d-4b7a-9c2e-mailcraft001",
   "validity": { "not-before": $NB, "not-after": $NA },
   "type": "debug",

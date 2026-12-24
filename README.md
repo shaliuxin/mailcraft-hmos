@@ -38,7 +38,7 @@ MailCraft follows the architecture and conventions of [WordCraft](https://github
 > OpenHarmony / HarmonyOS 设备上运行（真机手机 / 平板 / 2-in-1 PC）。上游的桌面
 > （Windows / macOS / Linux）与 Web 构建不受影响，行为与本文件其余部分描述一致。
 >
-> **当前版本**：v0.18.0（对齐上游 0.18.0）· bundleName `cn.shaliuxin.mailcraft` · 分支 `hmos-018-0`
+> **当前版本**：v0.19.0（对齐上游 0.19.0）· bundleName `cn.shaliuxin.mailcraft` · 分支 `hmos-019-0`
 >
 > **架构链路**：
 > `ArkUI（Index.ets）→ NAPI（libentry.so）→ C ABI（libmailcraft_ohos_bridge）→ MailCraft 引擎 + egui 渲染`
@@ -54,8 +54,8 @@ MailCraft follows the architecture and conventions of [WordCraft](https://github
 > - **Platform trait 实现**：`OhosPlatform` 提供沙箱密钥库、网络、OAuth 自定义 scheme 重定向等。
 > - **签名 / 打包**：DevEco 用本项目专属 bundleName 自动签名打 HAP。
 >
-> **交付（v0.18.0）**：源码在本仓库 `hmos-018-0` 分支；安装包见 GitHub
-> [Release v0.18.0](https://github.com/shaliuxin/mailcraft-hmos/releases/tag/v0.18.0) 的 `MailCraft-0.18.0-unsigned.hap`
+> **交付（v0.19.0）**：源码在本仓库 `hmos-019-0` 分支；安装包见 GitHub
+> [Release v0.19.0](https://github.com/shaliuxin/mailcraft-hmos/releases/tag/v0.19.0) 的 `MailCraft-0.19.0-unsigned.hap`
 > （未签名，供第三方用自有证书重签后安装）。
 >
 > **详细移植记录与踩坑**：[apps/mailcraft-ohos/README.md](apps/mailcraft-ohos/README.md)
@@ -82,6 +82,7 @@ MailCraft follows the architecture and conventions of [WordCraft](https://github
 - **Your own keys stay where the system keeps them:** File › Options › Security lists your certificates and keys from the Windows certificate store, the macOS keychain, PKCS#11 tokens (Linux and FreeBSD) and GnuPG through gpg-agent (OpenPGP smartcards included), so MailCraft never sees the PIN or the private key.
 - **Not yet:** signing and encrypting the mail you send, and opening encrypted mail, are being built ([#30](https://github.com/UCSLabs/mailcraft/issues/30)). A PKCS#11 key that asks for its PIN at every use (a PIV card's signing key) is refused for now.
 - **Everywhere:** every connection that carries mail or a sign-in is TLS or STARTTLS, never a silent downgrade; passwords and sign-in tokens live in memory or the system's credential store, never in MailCraft's files or logs; nothing in a message runs.
+- The security floor: every applicable requirement of the App Defense Alliance's CASA (cloud) and DASA (desktop) specifications, as a minimum; MailCraft passed a CASA assessment at assurance level 1 (AL1) in December 2026, and requirements of both are still open or not yet verified ([docs/casa-requirements.md](docs/casa-requirements.md)).
 - What MailCraft defends against and how: [docs/threat-model.md](docs/threat-model.md); what it sends anywhere: [PRIVACY.md](PRIVACY.md); reporting a vulnerability: [SECURITY.md](SECURITY.md).
 
 ## Accounts from GNOME (Linux)
@@ -103,9 +104,9 @@ reconnection, development registration overrides and common restrictions. It dis
 Google's application client ID/secret from your account password, and test-user access from
 Workspace administrator policy. Use the primary Google address for the account; Workspace
 aliases are not supported as OAuth account identities. Development registration secrets come
-from the build or process environment; File → Options offers only the public client ID. The
-official MailCraft registration and public Google verification remain release requirements;
-this desktop work does not add browser Gmail.
+from the build or process environment; File → Options offers only the public client ID. MailCraft's
+registration was verified by Google in December 2026, after a CASA assessment at AL1, so any
+Gmail or Workspace address can sign in; this desktop work does not add browser Gmail.
 
 ## What it looks like
 
